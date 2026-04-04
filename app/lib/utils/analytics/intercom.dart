@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:intercom_flutter/intercom_flutter.dart';
+import 'package:omi/stubs/analytics_stubs.dart';
 
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/env/env.dart';

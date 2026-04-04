@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:gradient_borders/gradient_borders.dart';
+import 'package:omi/stubs/firebase_stubs.dart';
 
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';

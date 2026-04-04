@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:intercom_flutter/intercom_flutter.dart';
+import 'package:omi/stubs/firebase_stubs.dart';
+import 'package:omi/stubs/analytics_stubs.dart';
 import 'package:talker_flutter/talker_flutter.dart';
 
 import 'package:omi/utils/debug_log_manager.dart';
