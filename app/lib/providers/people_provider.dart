@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 
 import 'package:just_audio/just_audio.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/person.dart';
@@ -18,6 +19,7 @@ class PeopleProvider extends BaseProvider {
   bool isPlaying = false;
 
   void initialize() {
+    if (baviLocalMode) return;
     loading = true;
     notifyListeners();
     setPeople();

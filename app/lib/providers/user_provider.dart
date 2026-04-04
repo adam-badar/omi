@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:awesome_notifications/awesome_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/privacy.dart';
 import 'package:omi/backend/http/api/users.dart' as users_api;
 import 'package:omi/backend/http/api/users.dart';
@@ -102,6 +103,7 @@ class UserProvider with ChangeNotifier {
   }
 
   Future<void> initialize() async {
+    if (baviLocalMode) return;
     _isLoading = true;
 
     // Preload from SharedPreferences for instant UI

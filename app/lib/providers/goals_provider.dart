@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/goals.dart';
 
 class GoalsProvider extends ChangeNotifier {
@@ -56,6 +57,7 @@ class GoalsProvider extends ChangeNotifier {
   }
 
   Future<void> _syncWithApi() async {
+    if (baviLocalMode) return;
     // Skip if we just deleted a goal to prevent resurrecting it
     final now = DateTime.now();
     final skipApiSync = _lastGoalDeletion != null && now.difference(_lastGoalDeletion!) < const Duration(seconds: 3);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:provider/provider.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/pages/home/page.dart';
 import 'package:omi/pages/onboarding/device_selection.dart';
@@ -16,6 +17,11 @@ class MobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // In local mode, skip all auth/onboarding — go straight to home
+    if (baviLocalMode) {
+      return const HomePageWrapper();
+    }
+
     return Consumer<AuthenticationProvider>(
       builder: (context, authProvider, child) {
         if (authProvider.isSignedIn()) {

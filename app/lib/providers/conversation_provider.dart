@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/conversations.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
@@ -237,6 +238,7 @@ class ConversationProvider extends ChangeNotifier {
 
   /// Check if user has any daily summaries
   Future<void> checkHasDailySummaries() async {
+    if (baviLocalMode) return;
     final summaries = await getDailySummaries(limit: 1, offset: 0);
     hasDailySummaries = summaries.isNotEmpty;
     notifyListeners();
@@ -268,6 +270,7 @@ class ConversationProvider extends ChangeNotifier {
   }
 
   Future refreshConversations() async {
+    if (baviLocalMode) return;
     // Debounce mechanism: only refresh if enough time has passed since last refresh
     final now = DateTime.now();
     if (_lastRefreshTime != null && now.difference(_lastRefreshTime!) < _refreshCooldown) {
@@ -289,6 +292,7 @@ class ConversationProvider extends ChangeNotifier {
 
   // Force refresh bypassing debounce (for manual refresh, connection restored, etc.)
   Future forceRefreshConversations() async {
+    if (baviLocalMode) return;
     _refreshDebounceTimer?.cancel();
     _lastRefreshTime = DateTime.now();
     await _fetchNewConversations();
@@ -334,6 +338,7 @@ class ConversationProvider extends ChangeNotifier {
   }
 
   Future fetchConversations() async {
+    if (baviLocalMode) return;
     previousQuery = "";
     currentSearchPage = 0;
     totalSearchPages = 0;
@@ -365,6 +370,7 @@ class ConversationProvider extends ChangeNotifier {
   }
 
   Future getInitialConversations() async {
+    if (baviLocalMode) return;
     await fetchConversations();
     await checkHasDailySummaries();
   }
@@ -520,6 +526,7 @@ class ConversationProvider extends ChangeNotifier {
   }
 
   Future getMoreConversationsFromServer() async {
+    if (baviLocalMode) return;
     if (conversations.length % 50 != 0) return;
     if (isLoadingConversations) return;
     setLoadingConversations(true);

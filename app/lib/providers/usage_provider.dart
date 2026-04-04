@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/payment.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/models/subscription.dart';
@@ -70,6 +71,7 @@ class UsageProvider with ChangeNotifier {
   }
 
   Future<void> fetchSubscription() async {
+    if (baviLocalMode) return;
     if (_isSubscriptionLoading) return;
 
     _isSubscriptionLoading = true;

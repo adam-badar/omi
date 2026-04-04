@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/action_items.dart' as api;
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/schema.dart';
@@ -144,6 +145,7 @@ class ActionItemsProvider extends ChangeNotifier {
   }
 
   Future<void> fetchActionItems({bool showShimmer = false}) async {
+    if (baviLocalMode) return;
     if (showShimmer) {
       setLoading(true);
     } else {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/integrations.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/pages/settings/integrations_page.dart';
@@ -15,6 +16,7 @@ class IntegrationProvider extends ChangeNotifier {
   bool get hasLoaded => _hasLoaded;
 
   Future<void> loadFromBackend() async {
+    if (baviLocalMode) return;
     _isLoading = true;
     notifyListeners();
 

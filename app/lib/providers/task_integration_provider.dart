@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/task_integrations.dart';
 import 'package:omi/pages/settings/task_integrations_page.dart';
 import 'package:omi/services/apple_reminders_service.dart';
@@ -29,6 +30,7 @@ class TaskIntegrationProvider extends ChangeNotifier {
 
   /// Load default app and connection details from backend
   Future<void> loadFromBackend() async {
+    if (baviLocalMode) return;
     _isLoading = true;
     // Don't notify listeners immediately to avoid setState during build
 

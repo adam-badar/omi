@@ -206,6 +206,15 @@ Future _init() async {
     debugPrint('[Bavi] LOCAL_MODE active — Firebase/analytics/cloud disabled');
     // In local mode, mark onboarding as complete so the app shows the main screen
     SharedPreferencesUtil().onboardingCompleted = true;
+    SharedPreferencesUtil().permissionsCompleted = true;
+    SharedPreferencesUtil().hasSetPrimaryLanguage = true;
+    if (SharedPreferencesUtil().userPrimaryLanguage.isEmpty) {
+      SharedPreferencesUtil().userPrimaryLanguage = 'en';
+    }
+    SharedPreferencesUtil().hasSpeakerProfile = true;
+    if (SharedPreferencesUtil().uid.isEmpty) {
+      SharedPreferencesUtil().uid = 'local-user';
+    }
   }
 
   initOpus(await opus_flutter.load());

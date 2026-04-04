@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/speech_profile.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
@@ -170,6 +171,7 @@ class HomeProvider extends ChangeNotifier {
   }
 
   Future setupHasSpeakerProfile() async {
+    if (baviLocalMode) return;
     setIsLoading(true);
     var res = await userHasSpeakerProfile();
     setSpeakerProfile(res);
@@ -182,6 +184,7 @@ class HomeProvider extends ChangeNotifier {
   }
 
   Future<void> setupUserPrimaryLanguage() async {
+    if (baviLocalMode) return;
     if (SharedPreferencesUtil().hasSetPrimaryLanguage && SharedPreferencesUtil().userPrimaryLanguage.isNotEmpty) {
       return;
     }
@@ -251,6 +254,7 @@ class HomeProvider extends ChangeNotifier {
   }
 
   Future setUserPeople() async {
+    if (baviLocalMode) return;
     SharedPreferencesUtil().cachedPeople = await getAllPeople();
     notifyListeners();
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:url_launcher/url_launcher.dart';
+import 'package:omi/bavi_config.dart';
 import 'package:omi/stubs/firebase_stubs.dart';
 
 import 'package:omi/backend/http/api/apps.dart' as apps_api;
@@ -74,6 +75,7 @@ class AuthenticationProvider extends BaseProvider {
   }
 
   bool isSignedIn() {
+    if (baviLocalMode) return true;
     return _auth.currentUser != null && !_auth.currentUser!.isAnonymous;
   }
 

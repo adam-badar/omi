@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/agents.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
@@ -127,33 +128,35 @@ class DeveloperModeProvider extends BaseProvider {
     audioBytesToggled = SharedPreferencesUtil().audioBytesToggled;
     daySummaryToggled = SharedPreferencesUtil().daySummaryToggled;
 
-    await Future.wait([
-      getWebhooksStatus(),
-      getUserWebhookUrl(type: 'audio_bytes').then((url) {
-        List<dynamic> parts = url.split(',');
-        if (parts.length == 2) {
-          webhookAudioBytes.text = parts[0].toString();
-          webhookAudioBytesDelay.text = parts[1].toString();
-        } else {
-          webhookAudioBytes.text = url;
-          webhookAudioBytesDelay.text = '5';
-        }
-        SharedPreferencesUtil().webhookAudioBytes = webhookAudioBytes.text;
-        SharedPreferencesUtil().webhookAudioBytesDelay = webhookAudioBytesDelay.text;
-      }),
-      getUserWebhookUrl(type: 'realtime_transcript').then((url) {
-        webhookOnTranscriptReceived.text = url;
-        SharedPreferencesUtil().webhookOnTranscriptReceived = url;
-      }),
-      getUserWebhookUrl(type: 'memory_created').then((url) {
-        webhookOnConversationCreated.text = url;
-        SharedPreferencesUtil().webhookOnConversationCreated = url;
-      }),
-      getUserWebhookUrl(type: 'day_summary').then((url) {
-        webhookDaySummary.text = url;
-        SharedPreferencesUtil().webhookDaySummary = url;
-      }),
-    ]);
+    if (!baviLocalMode) {
+      await Future.wait([
+        getWebhooksStatus(),
+        getUserWebhookUrl(type: 'audio_bytes').then((url) {
+          List<dynamic> parts = url.split(',');
+          if (parts.length == 2) {
+            webhookAudioBytes.text = parts[0].toString();
+            webhookAudioBytesDelay.text = parts[1].toString();
+          } else {
+            webhookAudioBytes.text = url;
+            webhookAudioBytesDelay.text = '5';
+          }
+          SharedPreferencesUtil().webhookAudioBytes = webhookAudioBytes.text;
+          SharedPreferencesUtil().webhookAudioBytesDelay = webhookAudioBytesDelay.text;
+        }),
+        getUserWebhookUrl(type: 'realtime_transcript').then((url) {
+          webhookOnTranscriptReceived.text = url;
+          SharedPreferencesUtil().webhookOnTranscriptReceived = url;
+        }),
+        getUserWebhookUrl(type: 'memory_created').then((url) {
+          webhookOnConversationCreated.text = url;
+          SharedPreferencesUtil().webhookOnConversationCreated = url;
+        }),
+        getUserWebhookUrl(type: 'day_summary').then((url) {
+          webhookDaySummary.text = url;
+          SharedPreferencesUtil().webhookDaySummary = url;
+        }),
+      ]);
+    }
     // getUserWebhookUrl(type: 'audio_bytes_websocket').then((url) => webhookWsAudioBytes.text = url);
     setIsLoading(false);
     notifyListeners();

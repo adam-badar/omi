@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'package:provider/provider.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/action_items.dart' as action_items_api;
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/mobile/mobile_app.dart';
@@ -343,6 +344,7 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _initializeProviders() async {
     if (!mounted) return;
+    if (baviLocalMode) return;
     final isSignedIn = context.read<AuthenticationProvider>().isSignedIn();
     if (isSignedIn) {
       context.read<HomeProvider>().setupHasSpeakerProfile();

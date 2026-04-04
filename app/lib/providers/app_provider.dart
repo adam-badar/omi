@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/apps.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/app.dart';
@@ -407,6 +408,7 @@ class AppProvider extends BaseProvider {
   }
 
   Future getApps() async {
+    if (baviLocalMode) return;
     if (isLoading) return;
     setIsLoading(true);
 
@@ -455,6 +457,7 @@ class AppProvider extends BaseProvider {
   }
 
   Future getPopularApps() async {
+    if (baviLocalMode) return;
     if (isLoading) return; // Prevent concurrent operations
 
     try {

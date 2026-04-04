@@ -13,6 +13,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 import 'package:upgrader/upgrader.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/agents.dart';
 import 'package:omi/backend/http/api/conversations.dart';
 import 'package:omi/backend/http/api/users.dart';
@@ -89,15 +90,17 @@ class _HomePageWrapperState extends State<HomePageWrapper> {
       }
       // Check actual system permission state — the SharedPreferences flag may
       // be stale (e.g. user granted via Settings > Permissions, or reinstall).
-      final notifGranted = await Permission.notification.isGranted;
-      if (notifGranted) {
-        SharedPreferencesUtil().notificationsEnabled = true;
-        NotificationService.instance.register();
-        NotificationService.instance.saveNotificationToken();
+      if (!baviLocalMode) {
+        final notifGranted = await Permission.notification.isGranted;
+        if (notifGranted) {
+          SharedPreferencesUtil().notificationsEnabled = true;
+          NotificationService.instance.register();
+          NotificationService.instance.saveNotificationToken();
 
-        // Schedule daily reflection notification if enabled
-        if (SharedPreferencesUtil().dailyReflectionEnabled) {
-          DailyReflectionNotification.scheduleDailyNotification(channelKey: 'channel');
+          // Schedule daily reflection notification if enabled
+          if (SharedPreferencesUtil().dailyReflectionEnabled) {
+            DailyReflectionNotification.scheduleDailyNotification(channelKey: 'channel');
+          }
         }
       }
     });
@@ -249,7 +252,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, Ticker
     if (!SharedPreferencesUtil().permissionsCompleted) {
       SharedPreferencesUtil().permissionsCompleted = true;
     }
-    updateUserOnboardingState(completed: true);
+    if (!baviLocalMode) {
+      updateUserOnboardingState(completed: true);
+    }
 
     // Navigate uri
     Uri? navigateToUri;

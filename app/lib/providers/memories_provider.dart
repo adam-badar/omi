@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tuple/tuple.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/memories.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/memory.dart';
@@ -154,6 +155,11 @@ class MemoriesProvider extends ChangeNotifier {
   }
 
   Future<void> loadMemories({int limit = 100}) async {
+    if (baviLocalMode) {
+      _loading = false;
+      notifyListeners();
+      return;
+    }
     _loading = true;
     notifyListeners();
 
@@ -173,6 +179,7 @@ class MemoriesProvider extends ChangeNotifier {
 
   /// Sync pending memories to server when online
   Future<void> syncPendingMemories() async {
+    if (baviLocalMode) return;
     if (_isSyncing) return;
 
     final pendingMemories = SharedPreferencesUtil().pendingMemories;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:collection/collection.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/folders.dart';
 import 'package:omi/backend/schema/folder.dart';
 import 'package:omi/utils/logger.dart';
@@ -27,6 +28,7 @@ class FolderProvider extends ChangeNotifier {
   List<Folder> get customFolders => _folders.where((f) => !f.isSystem).toList();
 
   Future<void> loadFolders() async {
+    if (baviLocalMode) return;
     _isLoading = true;
     _error = null;
     notifyListeners();

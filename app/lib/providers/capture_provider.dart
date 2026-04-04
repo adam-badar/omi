@@ -251,7 +251,7 @@ class CaptureProvider extends ChangeNotifier
 
   bool _transcriptServiceReady = false;
 
-  bool get transcriptServiceReady => _transcriptServiceReady && _isConnected;
+  bool get transcriptServiceReady => baviLocalMode ? true : (_transcriptServiceReady && _isConnected);
 
   // having a connected device or using the phone's mic for recording
   bool get recordingDeviceServiceReady =>
@@ -1079,6 +1079,7 @@ class CaptureProvider extends ChangeNotifier
   }
 
   Future refreshInProgressConversations() async {
+    if (baviLocalMode) return;
     _loadInProgressConversation();
   }
 
