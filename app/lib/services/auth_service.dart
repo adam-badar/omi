@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/env/env.dart';
@@ -25,7 +26,10 @@ class AuthService {
 
   AuthService._internal();
 
-  bool isSignedIn() => FirebaseAuth.instance.currentUser != null && !FirebaseAuth.instance.currentUser!.isAnonymous;
+  bool isSignedIn() {
+    if (baviLocalMode) return false;
+    return FirebaseAuth.instance.currentUser != null && !FirebaseAuth.instance.currentUser!.isAnonymous;
+  }
 
   getFirebaseUser() {
     return FirebaseAuth.instance.currentUser;
@@ -174,6 +178,7 @@ class AuthService {
   }
 
   Future<String?> getIdToken() async {
+    if (baviLocalMode) return null;
     try {
       if (FirebaseAuth.instance.currentUser == null) {
         Logger.debug('getIdToken: currentUser is null, clearing cached token');

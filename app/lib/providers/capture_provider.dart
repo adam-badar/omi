@@ -13,6 +13,8 @@ import 'package:geolocator/geolocator.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'package:omi/bavi_config.dart';
+import 'package:omi/bavi_webhook.dart';
 import 'package:omi/backend/http/api/conversations.dart';
 import 'package:omi/backend/http/api/users.dart';
 import 'package:omi/backend/preferences.dart';
@@ -347,6 +349,12 @@ class CaptureProvider extends ChangeNotifier
     bool force = false,
     String? source,
   }) async {
+    if (baviLocalMode) {
+      Logger.debug('[Bavi] skipping WebSocket init in local mode');
+      _transcriptServiceReady = false;
+      notifyListeners();
+      return;
+    }
     Logger.debug('initiateWebsocket in capture_provider');
 
     BleAudioCodec codec = audioCodec;
@@ -555,6 +563,12 @@ class CaptureProvider extends ChangeNotifier
     Logger.debug('streamAudioToWs in capture_provider');
     _bleBytesStream?.cancel();
     _startMetricsTracking();
+
+    // In local mode, start the Bavi webhook sender instead of using WebSocket
+    if (baviLocalMode) {
+      BaviWebhookSender().start();
+    }
+
     _bleBytesStream = await _getBleAudioBytesListener(
       deviceId,
       onAudioBytesReceived: (List<int> value) {
@@ -588,6 +602,14 @@ class CaptureProvider extends ChangeNotifier
           for (final frame in frames) {
             _wal.getSyncs().phone.onFrameCaptured(frame);
           }
+        }
+
+        // In local mode, send audio to Bavi webhook instead of WebSocket
+        if (baviLocalMode) {
+          final payload = _activeSource?.getSocketPayload(snapshot) ?? snapshot.sublist(3);
+          BaviWebhookSender().addBytes(payload);
+          _wsSocketBytesSent += payload.length;
+          return;
         }
 
         // Send WS
@@ -832,6 +854,7 @@ class CaptureProvider extends ChangeNotifier
   }
 
   Future _closeBleStream() async {
+    if (baviLocalMode) BaviWebhookSender().stop();
     await _bleBytesStream?.cancel();
     await _blePhotoStream?.cancel();
     _stopMetricsTracking();

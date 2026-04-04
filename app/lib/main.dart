@@ -24,6 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:talker_flutter/talker_flutter.dart';
 
 import 'package:omi/app_globals.dart';
+import 'package:omi/bavi_config.dart';
 import 'package:omi/backend/http/shared.dart';
 import 'package:omi/backend/preferences.dart';
 import 'package:omi/core/app_shell.dart';
@@ -84,6 +85,7 @@ import 'package:omi/utils/platform/platform_manager.dart';
 /// Background message handler for FCM data messages
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  if (baviLocalMode) return;
   await Firebase.initializeApp();
 
   await AwesomeNotifications().initialize(null, [
@@ -131,85 +133,91 @@ Future _init() async {
   // Service manager
   await ServiceManager.init();
 
-  // Firebase
-  if (Firebase.apps.isEmpty) {
-    final options = F.env == Environment.prod
-        ? prod.DefaultFirebaseOptions.currentPlatform
-        : dev.DefaultFirebaseOptions.currentPlatform;
-    await Firebase.initializeApp(options: options);
-  } else {
-    // Firebase may already be initialized by native SDK (macOS)
-    debugPrint('Firebase already initialized.');
-  }
+  if (!baviLocalMode) {
+    // Firebase
+    if (Firebase.apps.isEmpty) {
+      final options = F.env == Environment.prod
+          ? prod.DefaultFirebaseOptions.currentPlatform
+          : dev.DefaultFirebaseOptions.currentPlatform;
+      await Firebase.initializeApp(options: options);
+    } else {
+      debugPrint('Firebase already initialized.');
+    }
 
-  await PlatformManager.initializeServices();
-  await NotificationService.instance.initialize();
+    await PlatformManager.initializeServices();
+    await NotificationService.instance.initialize();
 
-  // Register FCM background message handler
-  if (PlatformManager().isFCMSupported) {
-    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    // Register FCM background message handler
+    if (PlatformManager().isFCMSupported) {
+      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    }
   }
 
   await SharedPreferencesUtil.init();
 
-  // TestFlight environment detection — must be after SharedPreferencesUtil.init()
-  if (F.env == Environment.prod) {
-    final isTestFlight = await EnvironmentDetector.isTestFlight();
-    if (isTestFlight) {
-      Env.isTestFlight = true;
-      if (SharedPreferencesUtil().testFlightUseStagingApi) {
-        final staging = Env.stagingApiUrl;
-        if (staging != null) {
-          Env.overrideApiBaseUrl(staging);
-          debugPrint('TestFlight detected: using staging backend ($staging)');
+  if (!baviLocalMode) {
+    // TestFlight environment detection — must be after SharedPreferencesUtil.init()
+    if (F.env == Environment.prod) {
+      final isTestFlight = await EnvironmentDetector.isTestFlight();
+      if (isTestFlight) {
+        Env.isTestFlight = true;
+        if (SharedPreferencesUtil().testFlightUseStagingApi) {
+          final staging = Env.stagingApiUrl;
+          if (staging != null) {
+            Env.overrideApiBaseUrl(staging);
+            debugPrint('TestFlight detected: using staging backend ($staging)');
+          } else {
+            debugPrint('TestFlight detected: staging preferred but STAGING_API_URL not configured, using production');
+          }
         } else {
-          debugPrint('TestFlight detected: staging preferred but STAGING_API_URL not configured, using production');
+          debugPrint('TestFlight detected: user chose production backend');
         }
-      } else {
-        debugPrint('TestFlight detected: user chose production backend');
       }
     }
+
+    print('DEBUG main: Before getIdToken - currentUser=${FirebaseAuth.instance.currentUser?.uid}');
+    bool isAuth = (await AuthService.instance.getIdToken()) != null;
+    print('DEBUG main: After getIdToken - isAuth=$isAuth, currentUser=${FirebaseAuth.instance.currentUser?.uid}');
+    if (isAuth) {
+      PlatformManager.instance.mixpanel.identify();
+      if (!SharedPreferencesUtil().onboardingCompleted) {
+        print('DEBUG main: Restoring onboarding state from server...');
+        await AuthService.instance.restoreOnboardingState();
+        print('DEBUG main: After restore - onboardingCompleted=${SharedPreferencesUtil().onboardingCompleted}');
+      }
+    }
+
+    await GrowthbookUtil.init();
+
+    await CrashlyticsManager.init();
+    if (isAuth) {
+      PlatformManager.instance.crashReporter.identifyUser(
+        FirebaseAuth.instance.currentUser?.email ?? '',
+        SharedPreferencesUtil().fullName,
+        SharedPreferencesUtil().uid,
+      );
+    }
+    FlutterError.onError = (FlutterErrorDetails details) {
+      FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+    };
+
+    PlatformDispatcher.instance.onError = (error, stack) {
+      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+      return true;
+    };
+  } else {
+    debugPrint('[Bavi] LOCAL_MODE active — Firebase/analytics/cloud disabled');
+    // In local mode, mark onboarding as complete so the app shows the main screen
+    SharedPreferencesUtil().onboardingCompleted = true;
   }
 
-  // DEBUG: Log Firebase Auth state before getIdToken
-  print('DEBUG main: Before getIdToken - currentUser=${FirebaseAuth.instance.currentUser?.uid}');
-  bool isAuth = (await AuthService.instance.getIdToken()) != null;
-  print('DEBUG main: After getIdToken - isAuth=$isAuth, currentUser=${FirebaseAuth.instance.currentUser?.uid}');
-  if (isAuth) {
-    PlatformManager.instance.mixpanel.identify();
-    // Restore onboarding state from server if not already set locally
-    // This handles the case where cached credentials are used on startup
-    if (!SharedPreferencesUtil().onboardingCompleted) {
-      print('DEBUG main: Restoring onboarding state from server...');
-      await AuthService.instance.restoreOnboardingState();
-      print('DEBUG main: After restore - onboardingCompleted=${SharedPreferencesUtil().onboardingCompleted}');
-    }
-  }
   initOpus(await opus_flutter.load());
 
-  await GrowthbookUtil.init();
   // Register native BLE bridge
   BleFlutterApi.setUp(BleBridge.instance);
 
   BleBridge.instance.stateRestoredCallback = (List<String> peripheralUuids) {
     Logger.debug('main: restored ${peripheralUuids.length} BLE peripherals');
-  };
-
-  await CrashlyticsManager.init();
-  if (isAuth) {
-    PlatformManager.instance.crashReporter.identifyUser(
-      FirebaseAuth.instance.currentUser?.email ?? '',
-      SharedPreferencesUtil().fullName,
-      SharedPreferencesUtil().uid,
-    );
-  }
-  FlutterError.onError = (FlutterErrorDetails details) {
-    FirebaseCrashlytics.instance.recordFlutterFatalError(details);
-  };
-
-  PlatformDispatcher.instance.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-    return true;
   };
 
   await ServiceManager.instance().start();
@@ -226,7 +234,13 @@ void main() {
     }
     await _init();
     runApp(const MyApp());
-  }, (error, stack) => FirebaseCrashlytics.instance.recordError(error, stack, fatal: true));
+  }, (error, stack) {
+    if (!baviLocalMode) {
+      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    } else {
+      debugPrint('[Bavi] Uncaught error: $error\n$stack');
+    }
+  });
 }
 
 class MyApp extends StatefulWidget {
