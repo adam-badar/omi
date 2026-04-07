@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:omi/backend/preferences.dart';
 import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/backend/schema/conversation.dart';
 import 'package:omi/models/sync_state.dart';
@@ -203,32 +202,10 @@ class WalSyncs implements IWalSync {
       return resp;
     }
 
-    // Phase 1a: Download SD card data to phone (legacy firmware)
-    Logger.debug("WalSyncs: Phase 1a - Downloading SD card data to phone");
-    DebugLogManager.logInfo('Sync Phase 1a: Downloading SD card data to phone');
-    progress?.onWalSyncedProgress(0.0, phase: SyncPhase.downloadingFromDevice);
-    final missingSDCardWals = (await _sdcardSync.getMissingWals()).where((w) => w.status == WalStatus.miss).toList();
-
-    bool usedWifi = false;
-    if (missingSDCardWals.isNotEmpty) {
-      final preferredMethod = SharedPreferencesUtil().preferredSyncMethod;
-      final wifiSupported = await _sdcardSync.isWifiSyncSupported();
-
-      if (preferredMethod == 'wifi' && wifiSupported) {
-        usedWifi = true;
-        DebugLogManager.logInfo('SD card sync using WiFi', {'walCount': missingSDCardWals.length});
-        await _sdcardSync.syncWithWifi(progress: progress, connectionListener: connectionListener);
-      } else {
-        DebugLogManager.logInfo('SD card sync using BLE', {'walCount': missingSDCardWals.length});
-        await _sdcardSync.syncAll(progress: progress);
-      }
-    }
-
-    if (_isCancelled) {
-      Logger.debug("WalSyncs: Cancelled after SD card phase");
-      DebugLogManager.logWarning('Sync cancelled after SD card phase');
-      return resp;
-    }
+    // Phase 1a skipped: SD card files are now handled by Phase 0 (StorageSyncImpl via BLE).
+    // WiFi was removed from firmware in commit 9d758f0; the legacy SDCardWalSyncImpl WiFi path
+    // always times out. Any remaining SD card WALs not covered by Phase 0 fall through to
+    // Phase 2 (phone upload) after being registered by StorageSyncImpl.
 
     // Phase 1b: Download flash page data to phone
     Logger.debug("WalSyncs: Phase 1b - Downloading flash page data to phone");
@@ -238,19 +215,6 @@ class WalSyncs implements IWalSync {
     if (_isCancelled) {
       Logger.debug("WalSyncs: Cancelled after flash page phase");
       DebugLogManager.logWarning('Sync cancelled after flash page phase');
-      return resp;
-    }
-
-    if (usedWifi) {
-      Logger.debug("WalSyncs: Waiting for internet after WiFi transfer...");
-      DebugLogManager.logInfo('Waiting for internet after WiFi transfer');
-      progress?.onWalSyncedProgress(0.0, phase: SyncPhase.waitingForInternet);
-      await _waitForInternet();
-    }
-
-    if (_isCancelled) {
-      Logger.debug("WalSyncs: Cancelled after waiting for internet");
-      DebugLogManager.logWarning('Sync cancelled while waiting for internet');
       return resp;
     }
 
@@ -285,15 +249,13 @@ class WalSyncs implements IWalSync {
     IWifiConnectionListener? connectionListener,
   }) async {
     if (wal.storage == WalStorage.sdcard) {
+      // Route SD card files through BLE Storage Service (StorageSyncImpl).
+      // WiFi was removed from firmware in commit 9d758f0; SDCardWalSyncImpl WiFi path always times out.
+      // Refresh file list first to get correct file indices from new multi-file protocol,
+      // since WALs discovered by legacy SDCardWalSyncImpl have hardcoded fileNum=1.
       progress?.onWalSyncedProgress(0.0, phase: SyncPhase.downloadingFromDevice);
-      final preferredMethod = SharedPreferencesUtil().preferredSyncMethod;
-      final wifiSupported = await _sdcardSync.isWifiSyncSupported();
-
-      if (preferredMethod == 'wifi' && wifiSupported) {
-        return await _sdcardSync.syncWithWifi(progress: progress, connectionListener: connectionListener);
-      } else {
-        return _sdcardSync.syncWal(wal: wal, progress: progress);
-      }
+      await _storageSync.refreshWalsFromDevice();
+      return _storageSync.syncAll(progress: progress);
     } else if (wal.storage == WalStorage.flashPage) {
       progress?.onWalSyncedProgress(0.0, phase: SyncPhase.downloadingFromDevice);
       return _flashPageSync.syncWal(wal: wal, progress: progress);

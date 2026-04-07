@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -15,15 +13,12 @@ import 'package:omi/providers/user_provider.dart';
 import 'package:omi/services/services.dart';
 import 'package:omi/services/wals.dart';
 import 'package:omi/ui/molecules/omi_confirm_dialog.dart';
-import 'package:omi/pages/conversations/sync_widgets/wifi_connection_sheet.dart';
 import 'package:omi/utils/device.dart';
 import 'package:omi/utils/other/temp.dart';
 import 'package:omi/utils/other/time_utils.dart';
 import 'fast_transfer_settings_page.dart';
 import 'local_storage_page.dart';
 import 'private_cloud_sync_page.dart';
-import 'sync_widgets/fast_transfer_suggestion_dialog.dart';
-import 'sync_widgets/location_permission_dialog.dart';
 import 'synced_conversations_page.dart';
 import 'wal_item_detail/wal_item_detail_page.dart';
 
@@ -555,37 +550,11 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   void _handleSyncWals(BuildContext context, SyncProvider syncProvider) async {
+    // WiFi was removed from firmware (commit 9d758f0). All SD card transfers
+    // now go through BLE Storage Service — no WiFi prompts needed.
     final sdCardWals = syncProvider.missingWals.where((wal) => wal.storage == WalStorage.sdcard).toList();
 
-    if (Platform.isIOS && sdCardWals.isNotEmpty) {
-      var preferredMethod = SharedPreferencesUtil().preferredSyncMethod;
-      final wifiSupported = await ServiceManager.instance().wal.getSyncs().sdcard.isWifiSyncSupported();
-
-      if (preferredMethod == 'ble' && wifiSupported) {
-        if (!context.mounted) return;
-        final result = await FastTransferSuggestionDialog.show(context);
-        if (result == null) {
-          return;
-        } else if (result == 'switch') {
-          SharedPreferencesUtil().preferredSyncMethod = 'wifi';
-          preferredMethod = 'wifi';
-          if (context.mounted) {
-            setState(() {});
-          }
-        }
-      }
-
-      if (preferredMethod == 'wifi' && wifiSupported) {
-        if (!context.mounted) return;
-        final hasPermission = await LocationPermissionHelper.checkAndRequest(context);
-        if (!hasPermission) {
-          return;
-        }
-      }
-    }
-
     if (sdCardWals.isNotEmpty) {
-      // Show SD card warning dialog
       if (context.mounted) {
         _showSdCardWarningDialog(context, syncProvider, sdCardWals.length);
       }
@@ -673,7 +642,7 @@ class _SyncPageState extends State<SyncPage> {
           TextButton(
             onPressed: () {
               Navigator.of(context).pop();
-              _startSyncWithWifiSheet(context, syncProvider);
+              _startSync(context, syncProvider);
             },
             child: Text(
               context.l10n.process,
@@ -685,33 +654,9 @@ class _SyncPageState extends State<SyncPage> {
     );
   }
 
-  /// Start sync and show WiFi connection sheet if using WiFi sync
-  Future<void> _startSyncWithWifiSheet(BuildContext context, SyncProvider syncProvider) async {
-    final preferredMethod = SharedPreferencesUtil().preferredSyncMethod;
-    final wifiSupported = await ServiceManager.instance().wal.getSyncs().sdcard.isWifiSyncSupported();
-    final hasSDCardWals = syncProvider.missingWals.any((w) => w.storage == WalStorage.sdcard);
-
-    if (preferredMethod == 'wifi' && wifiSupported && hasSDCardWals && context.mounted) {
-      WifiConnectionListenerBridge? listener;
-
-      final controller = await WifiConnectionSheet.show(
-        context,
-        deviceName: 'Omi',
-        onCancel: () {
-          syncProvider.cancelSync();
-        },
-        onRetry: () {
-          if (listener != null) {
-            syncProvider.syncWals(connectionListener: listener);
-          }
-        },
-      );
-
-      listener = WifiConnectionListenerBridge(controller);
-      syncProvider.syncWals(connectionListener: listener);
-    } else {
-      syncProvider.syncWals();
-    }
+  /// Start sync via BLE Storage Service (WiFi removed from firmware).
+  void _startSync(BuildContext context, SyncProvider syncProvider) {
+    syncProvider.syncWals();
   }
 
   Widget _buildProcessCard(SyncProvider syncProvider) {
