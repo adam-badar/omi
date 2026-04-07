@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 
 import 'package:omi/backend/preferences.dart';
+import 'package:omi/bavi_config.dart';
+import 'package:omi/bavi_wal_syncer.dart';
 import 'package:omi/models/sync_state.dart';
 import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/backend/schema/conversation.dart';
@@ -377,172 +379,266 @@ class LocalWalSyncImpl implements LocalWalSync {
     int filesUploaded = 0;
     final totalFilesToUpload = wals.length;
 
-    var steps = 3;
-    for (var i = wals.length - 1; i >= 0; i -= steps) {
-      if (_isCancelled) {
-        Logger.debug("LocalWalSync: Upload cancelled");
-        DebugLogManager.logWarning('Local upload cancelled', {
-          'batchesCompleted': batchesCompleted,
-          'batchesFailed': batchesFailed,
-          'walsRemaining': i + 1,
-        });
-        // Clear isSyncing on all WALs that were marked for this batch
-        for (final w in wals) {
-          w.isSyncing = false;
-          w.syncStartedAt = null;
-          w.syncEtaSeconds = null;
-        }
-        await _saveWalsToFile();
-        listener.onWalUpdated();
-        break;
-      }
-      var right = i;
-      var left = right - steps;
-      if (left < 0) {
-        left = 0;
-      }
+    if (baviLocalMode) {
+      // Bavi local mode: route WALs through BaviWalSyncer instead of Omi cloud.
+      // Process sequentially — each WAL is decoded (Opus→PCM16) and POSTed to
+      // the Bavi offline webhook endpoint.
+      int syncedCount = 0;
+      int skippedBle = 0;
 
-      List<File> files = [];
-      for (var j = left; j <= right; j++) {
-        var wal = wals[j];
-        Logger.debug("sync id ${wal.id} ${wal.timerStart}");
+      for (var i = 0; i < wals.length; i++) {
+        if (_isCancelled) {
+          Logger.debug("LocalWalSync: Bavi offline sync cancelled");
+          break;
+        }
+
+        var wal = wals[i];
+
+        // Batch overlap guard: skip already-processed WALs
+        if (wal.status != WalStatus.miss) continue;
+
+        // Positive allowlist by originalStorage:
+        // - sdcard: offline pendant download → route through BaviWalSyncer
+        // - null: BLE real-time → already sent via BaviWebhookSender, mark synced
+        // - other (flashPage, etc.): unknown source, skip
+        if (wal.originalStorage == WalStorage.sdcard) {
+          // Offline pendant WAL — decode and POST to Bavi webhook
+        } else if (wal.originalStorage == null) {
+          // BLE real-time WAL — already sent via BaviWebhookSender
+          wal.status = WalStatus.synced;
+          wal.isSyncing = false;
+          listener.onWalSynced(wal);
+          skippedBle++;
+          continue;
+        } else {
+          // Unknown/unsupported source — skip without marking synced
+          continue;
+        }
+
         if (wal.filePath == null) {
-          Logger.debug("file path is not found. wal id ${wal.id}");
           wal.status = WalStatus.corrupted;
           corruptedCount++;
-          DebugLogManager.logWarning('WAL corrupted: file path missing', {'walId': wal.id});
           continue;
         }
 
         final fullPath = await Wal.getFilePath(wal.filePath);
-        Logger.debug("sync wal: ${wal.id} file: $fullPath");
-
-        try {
-          if (fullPath == null) {
-            Logger.debug("could not construct file path for wal id ${wal.id}");
-            wal.status = WalStatus.corrupted;
-            corruptedCount++;
-            DebugLogManager.logWarning('WAL corrupted: cannot construct path', {'walId': wal.id});
-            continue;
-          }
-
-          File file = File(fullPath);
-          if (!file.existsSync()) {
-            Logger.debug("file $fullPath does not exist");
-            wal.status = WalStatus.corrupted;
-            corruptedCount++;
-            DebugLogManager.logWarning('WAL corrupted: file not found on disk', {
-              'walId': wal.id,
-              'filePath': wal.filePath ?? '',
-            });
-            continue;
-          }
-          files.add(file);
-          wal.isSyncing = true;
-        } catch (e) {
+        if (fullPath == null) {
           wal.status = WalStatus.corrupted;
           corruptedCount++;
-          Logger.debug(e.toString());
-          DebugLogManager.logError(e, null, 'WAL corrupted: unexpected error - ${e.toString()}', {'walId': wal.id});
+          continue;
         }
+
+        final file = File(fullPath);
+        if (!file.existsSync()) {
+          wal.status = WalStatus.corrupted;
+          corruptedCount++;
+          continue;
+        }
+
+        progress?.onWalSyncedProgress(
+          i / totalFilesToUpload,
+          phase: SyncPhase.uploadingToCloud,
+          currentFile: i,
+          totalFiles: totalFilesToUpload,
+        );
+
+        final result = await BaviWalSyncer.syncWalFile(file, wal.timerStart);
+        switch (result) {
+          case WalSyncResult.synced:
+            wal.status = WalStatus.synced;
+            wal.isSyncing = false;
+            listener.onWalSynced(wal);
+            syncedCount++;
+            break;
+          case WalSyncResult.corrupted:
+            wal.status = WalStatus.corrupted;
+            wal.isSyncing = false;
+            corruptedCount++;
+            break;
+          case WalSyncResult.retryable:
+            wal.isSyncing = false;
+            break; // stays as miss, retry next cycle
+        }
+
+        await _saveWalsToFile();
+        listener.onWalUpdated();
       }
 
-      if (files.isEmpty) {
-        Logger.debug("Files are empty");
-        continue;
-      }
-
-      // Report file-count progress
-      progress?.onWalSyncedProgress(
-        filesUploaded / totalFilesToUpload,
-        phase: SyncPhase.uploadingToCloud,
-        currentFile: filesUploaded,
-        totalFiles: totalFilesToUpload,
-      );
-
-      listener.onWalUpdated();
-      try {
-        var partialRes = await syncLocalFilesV2(
-          files,
-          onPollProgress: (jobStatus) {
-            progress?.onWalSyncedProgress(
-              jobStatus.totalSegments > 0 ? jobStatus.processedSegments / jobStatus.totalSegments : 0.0,
-              phase: SyncPhase.processingOnServer,
-              currentFile: jobStatus.processedSegments,
-              totalFiles: jobStatus.totalSegments,
-            );
-          },
-        );
-
-        resp.newConversationIds.addAll(
-          partialRes.newConversationIds.where((id) => !resp.newConversationIds.contains(id)),
-        );
-        resp.updatedConversationIds.addAll(
-          partialRes.updatedConversationIds.where(
-            (id) => !resp.updatedConversationIds.contains(id) && !resp.newConversationIds.contains(id),
-          ),
-        );
-
-        if (partialRes.hasPartialFailure) {
-          Logger.debug(
-            'WAL batch partial failure: ${partialRes.failedSegments}/${partialRes.totalSegments} segments failed',
-          );
-          DebugLogManager.logWarning('Local upload batch partial failure', {
-            'failedSegments': partialRes.failedSegments,
-            'totalSegments': partialRes.totalSegments,
-            'errors': partialRes.errors.take(3).toList(),
+      DebugLogManager.logEvent('bavi_offline_sync_finished', {
+        'synced': syncedCount,
+        'corrupted': corruptedCount,
+        'skippedBle': skippedBle,
+        'total': wals.length,
+      });
+    } else {
+      // Original cloud upload path (Omi backend)
+      var steps = 3;
+      for (var i = wals.length - 1; i >= 0; i -= steps) {
+        if (_isCancelled) {
+          Logger.debug("LocalWalSync: Upload cancelled");
+          DebugLogManager.logWarning('Local upload cancelled', {
+            'batchesCompleted': batchesCompleted,
+            'batchesFailed': batchesFailed,
+            'walsRemaining': i + 1,
           });
+          // Clear isSyncing on all WALs that were marked for this batch
+          for (final w in wals) {
+            w.isSyncing = false;
+            w.syncStartedAt = null;
+            w.syncEtaSeconds = null;
+          }
+          await _saveWalsToFile();
+          listener.onWalUpdated();
+          break;
+        }
+        var right = i;
+        var left = right - steps;
+        if (left < 0) {
+          left = 0;
         }
 
-        batchesCompleted++;
-
+        List<File> files = [];
         for (var j = left; j <= right; j++) {
-          if (j < wals.length) {
-            var wal = wals[j];
-            if (partialRes.hasPartialFailure) {
-              // Keep WALs retryable on partial failure so failed segments get
-              // another chance. Backend dedup prevents duplicate transcripts.
+          var wal = wals[j];
+          Logger.debug("sync id ${wal.id} ${wal.timerStart}");
+          if (wal.filePath == null) {
+            Logger.debug("file path is not found. wal id ${wal.id}");
+            wal.status = WalStatus.corrupted;
+            corruptedCount++;
+            DebugLogManager.logWarning('WAL corrupted: file path missing', {'walId': wal.id});
+            continue;
+          }
+
+          final fullPath = await Wal.getFilePath(wal.filePath);
+          Logger.debug("sync wal: ${wal.id} file: $fullPath");
+
+          try {
+            if (fullPath == null) {
+              Logger.debug("could not construct file path for wal id ${wal.id}");
+              wal.status = WalStatus.corrupted;
+              corruptedCount++;
+              DebugLogManager.logWarning('WAL corrupted: cannot construct path', {'walId': wal.id});
+              continue;
+            }
+
+            File file = File(fullPath);
+            if (!file.existsSync()) {
+              Logger.debug("file $fullPath does not exist");
+              wal.status = WalStatus.corrupted;
+              corruptedCount++;
+              DebugLogManager.logWarning('WAL corrupted: file not found on disk', {
+                'walId': wal.id,
+                'filePath': wal.filePath ?? '',
+              });
+              continue;
+            }
+            files.add(file);
+            wal.isSyncing = true;
+          } catch (e) {
+            wal.status = WalStatus.corrupted;
+            corruptedCount++;
+            Logger.debug(e.toString());
+            DebugLogManager.logError(e, null, 'WAL corrupted: unexpected error - ${e.toString()}', {'walId': wal.id});
+          }
+        }
+
+        if (files.isEmpty) {
+          Logger.debug("Files are empty");
+          continue;
+        }
+
+        // Report file-count progress
+        progress?.onWalSyncedProgress(
+          filesUploaded / totalFilesToUpload,
+          phase: SyncPhase.uploadingToCloud,
+          currentFile: filesUploaded,
+          totalFiles: totalFilesToUpload,
+        );
+
+        listener.onWalUpdated();
+        try {
+          var partialRes = await syncLocalFilesV2(
+            files,
+            onPollProgress: (jobStatus) {
+              progress?.onWalSyncedProgress(
+                jobStatus.totalSegments > 0 ? jobStatus.processedSegments / jobStatus.totalSegments : 0.0,
+                phase: SyncPhase.processingOnServer,
+                currentFile: jobStatus.processedSegments,
+                totalFiles: jobStatus.totalSegments,
+              );
+            },
+          );
+
+          resp.newConversationIds.addAll(
+            partialRes.newConversationIds.where((id) => !resp.newConversationIds.contains(id)),
+          );
+          resp.updatedConversationIds.addAll(
+            partialRes.updatedConversationIds.where(
+              (id) => !resp.updatedConversationIds.contains(id) && !resp.newConversationIds.contains(id),
+            ),
+          );
+
+          if (partialRes.hasPartialFailure) {
+            Logger.debug(
+              'WAL batch partial failure: ${partialRes.failedSegments}/${partialRes.totalSegments} segments failed',
+            );
+            DebugLogManager.logWarning('Local upload batch partial failure', {
+              'failedSegments': partialRes.failedSegments,
+              'totalSegments': partialRes.totalSegments,
+              'errors': partialRes.errors.take(3).toList(),
+            });
+          }
+
+          batchesCompleted++;
+
+          for (var j = left; j <= right; j++) {
+            if (j < wals.length) {
+              var wal = wals[j];
+              if (partialRes.hasPartialFailure) {
+                // Keep WALs retryable on partial failure so failed segments get
+                // another chance. Backend dedup prevents duplicate transcripts.
+                wals[j].isSyncing = false;
+                wals[j].syncStartedAt = null;
+                wals[j].syncEtaSeconds = null;
+              } else {
+                wals[j].status = WalStatus.synced;
+                wals[j].isSyncing = false;
+                wals[j].syncStartedAt = null;
+                wals[j].syncEtaSeconds = null;
+                listener.onWalSynced(wal);
+              }
+            }
+          }
+          // Count actual unique synced WALs (batch ranges overlap, so don't accumulate files.length)
+          filesUploaded = wals.where((w) => w.status == WalStatus.synced).length;
+        } catch (e) {
+          print('Local WAL sync batch failed: $e, continuing with remaining files');
+          batchesFailed++;
+          DebugLogManager.logError(e, null, 'Local upload batch failed: ${e.toString()}', {
+            'batchIndex': (wals.length - 1 - i) ~/ steps,
+            'filesInBatch': files.length,
+          });
+          for (var j = left; j <= right; j++) {
+            if (j < wals.length) {
               wals[j].isSyncing = false;
               wals[j].syncStartedAt = null;
               wals[j].syncEtaSeconds = null;
-            } else {
-              wals[j].status = WalStatus.synced;
-              wals[j].isSyncing = false;
-              wals[j].syncStartedAt = null;
-              wals[j].syncEtaSeconds = null;
-              listener.onWalSynced(wal);
             }
           }
         }
-        // Count actual unique synced WALs (batch ranges overlap, so don't accumulate files.length)
-        filesUploaded = wals.where((w) => w.status == WalStatus.synced).length;
-      } catch (e) {
-        print('Local WAL sync batch failed: $e, continuing with remaining files');
-        batchesFailed++;
-        DebugLogManager.logError(e, null, 'Local upload batch failed: ${e.toString()}', {
-          'batchIndex': (wals.length - 1 - i) ~/ steps,
-          'filesInBatch': files.length,
-        });
-        for (var j = left; j <= right; j++) {
-          if (j < wals.length) {
-            wals[j].isSyncing = false;
-            wals[j].syncStartedAt = null;
-            wals[j].syncEtaSeconds = null;
-          }
-        }
+
+        await _saveWalsToFile();
+        listener.onWalUpdated();
       }
 
-      await _saveWalsToFile();
-      listener.onWalUpdated();
+      DebugLogManager.logEvent('local_upload_finished', {
+        'batchesCompleted': batchesCompleted,
+        'batchesFailed': batchesFailed,
+        'corrupted': corruptedCount,
+        'newConversations': resp.newConversationIds.length,
+        'updatedConversations': resp.updatedConversationIds.length,
+      });
     }
-
-    DebugLogManager.logEvent('local_upload_finished', {
-      'batchesCompleted': batchesCompleted,
-      'batchesFailed': batchesFailed,
-      'corrupted': corruptedCount,
-      'newConversations': resp.newConversationIds.length,
-      'updatedConversations': resp.updatedConversationIds.length,
-    });
 
     progress?.onWalSyncedProgress(1.0);
     return resp;
@@ -566,6 +662,81 @@ class LocalWalSyncImpl implements LocalWalSync {
       'codec': wal.codec.toString(),
     });
 
+    if (baviLocalMode) {
+      // Bavi local mode: same allowlist as syncAll()
+      if (walToSync.originalStorage == null) {
+        // BLE real-time — already sent via BaviWebhookSender
+        walToSync.status = WalStatus.synced;
+        walToSync.isSyncing = false;
+        listener.onWalSynced(walToSync);
+        await _saveWalsToFile();
+        listener.onWalUpdated();
+        progress?.onWalSyncedProgress(1.0);
+        return resp;
+      }
+
+      if (walToSync.originalStorage != WalStorage.sdcard) {
+        // Unknown source — skip
+        await _saveWalsToFile();
+        listener.onWalUpdated();
+        progress?.onWalSyncedProgress(1.0);
+        return resp;
+      }
+
+      // Offline pendant WAL — decode and POST to Bavi webhook
+      if (walToSync.filePath == null) {
+        walToSync.status = WalStatus.corrupted;
+        await _saveWalsToFile();
+        listener.onWalUpdated();
+        progress?.onWalSyncedProgress(1.0);
+        return resp;
+      }
+
+      final fullPath = await Wal.getFilePath(walToSync.filePath);
+      if (fullPath == null) {
+        walToSync.status = WalStatus.corrupted;
+        await _saveWalsToFile();
+        listener.onWalUpdated();
+        progress?.onWalSyncedProgress(1.0);
+        return resp;
+      }
+
+      final file = File(fullPath);
+      if (!file.existsSync()) {
+        walToSync.status = WalStatus.corrupted;
+        await _saveWalsToFile();
+        listener.onWalUpdated();
+        progress?.onWalSyncedProgress(1.0);
+        return resp;
+      }
+
+      walToSync.isSyncing = true;
+      listener.onWalUpdated();
+
+      final result = await BaviWalSyncer.syncWalFile(file, walToSync.timerStart);
+      switch (result) {
+        case WalSyncResult.synced:
+          walToSync.status = WalStatus.synced;
+          walToSync.isSyncing = false;
+          DebugLogManager.logInfo('Bavi single WAL sync succeeded', {'walId': walToSync.id});
+          listener.onWalSynced(walToSync);
+          break;
+        case WalSyncResult.corrupted:
+          walToSync.status = WalStatus.corrupted;
+          walToSync.isSyncing = false;
+          break;
+        case WalSyncResult.retryable:
+          walToSync.isSyncing = false;
+          break;
+      }
+
+      await _saveWalsToFile();
+      listener.onWalUpdated();
+      progress?.onWalSyncedProgress(1.0);
+      return resp;
+    }
+
+    // Original cloud upload path (Omi backend)
     late File walFile;
     if (wal.filePath == null) {
       Logger.debug("file path is not found. wal id ${wal.id}");
