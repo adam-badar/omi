@@ -70,7 +70,7 @@ class BaviWebhookSender {
     // Convert Int16 samples to little-endian byte pairs (same as Omi's convertToLittleEndianBytes)
     final byteData = ByteData(2 * _pcmSamples.length);
     for (int i = 0; i < _pcmSamples.length; i++) {
-      byteData.setUint16(i * 2, _pcmSamples[i], Endian.little);
+      byteData.setInt16(i * 2, _pcmSamples[i], Endian.little);
     }
     final payload = byteData.buffer.asUint8List();
     _pcmSamples.clear();

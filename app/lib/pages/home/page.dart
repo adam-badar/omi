@@ -104,12 +104,15 @@ class _HomePageWrapperState extends State<HomePageWrapper> {
         }
       } else {
         // Local mode: request notification permission and register kill-notification handler
-        final notifGranted = await Permission.notification.isGranted;
+        var notifGranted = await Permission.notification.isGranted;
         if (!notifGranted) {
-          await Permission.notification.request();
+          final result = await Permission.notification.request();
+          notifGranted = result.isGranted;
         }
-        SharedPreferencesUtil().notificationsEnabled = true;
-        NotificationService.instance.register();
+        SharedPreferencesUtil().notificationsEnabled = notifGranted;
+        if (notifGranted) {
+          NotificationService.instance.register();
+        }
       }
     });
     _navigateToRoute = widget.navigateToRoute;
