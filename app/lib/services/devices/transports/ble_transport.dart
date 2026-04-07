@@ -168,6 +168,17 @@ class BleTransport extends DeviceTransport {
   }
 
   @override
+  Future<void> setCharacteristicNotify(String serviceUuid, String characteristicUuid, bool enable) async {
+    final characteristic = await _getCharacteristic(serviceUuid, characteristicUuid);
+    if (characteristic == null) return;
+    try {
+      await characteristic.setNotifyValue(enable);
+    } catch (e) {
+      Logger.debug('BLE Transport: Failed to set notify ($enable): $e');
+    }
+  }
+
+  @override
   Future<List<int>> readCharacteristic(String serviceUuid, String characteristicUuid) async {
     final characteristic = await _getCharacteristic(serviceUuid, characteristicUuid);
     if (characteristic == null) {

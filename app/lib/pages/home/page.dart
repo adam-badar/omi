@@ -102,6 +102,17 @@ class _HomePageWrapperState extends State<HomePageWrapper> {
             DailyReflectionNotification.scheduleDailyNotification(channelKey: 'channel');
           }
         }
+      } else {
+        // Local mode: request notification permission and register kill-notification handler
+        var notifGranted = await Permission.notification.isGranted;
+        if (!notifGranted) {
+          final result = await Permission.notification.request();
+          notifGranted = result.isGranted;
+        }
+        SharedPreferencesUtil().notificationsEnabled = notifGranted;
+        if (notifGranted) {
+          NotificationService.instance.register();
+        }
       }
     });
     _navigateToRoute = widget.navigateToRoute;

@@ -22,6 +22,7 @@ import 'package:omi/services/wifi/wifi_network_service.dart';
 class SDCardWalSyncImpl implements SDCardWalSync {
   List<Wal> _wals = const [];
   BtDevice? _device;
+  BtDevice? get device => _device;
 
   StreamSubscription? _storageStream;
 

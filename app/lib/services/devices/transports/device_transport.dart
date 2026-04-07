@@ -20,6 +20,10 @@ abstract class DeviceTransport {
   Future<List<int>> readCharacteristic(String serviceUuid, String characteristicUuid);
   Future<void> writeCharacteristic(String serviceUuid, String characteristicUuid, List<int> data);
 
+  /// Toggle BLE notifications on a characteristic without tearing down the stream.
+  /// Default no-op for transports that don't support notification control.
+  Future<void> setCharacteristicNotify(String serviceUuid, String characteristicUuid, bool enable) async {}
+
   Stream<DeviceTransportState> get connectionStateStream;
 
   Future<void> dispose();

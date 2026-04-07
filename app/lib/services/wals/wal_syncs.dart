@@ -4,6 +4,8 @@ import 'package:omi/backend/schema/bt_device/bt_device.dart';
 import 'package:omi/backend/schema/conversation.dart';
 import 'package:omi/models/sync_state.dart';
 import 'package:omi/services/connectivity_service.dart';
+import 'package:omi/services/devices/device_connection.dart';
+import 'package:omi/services/services.dart';
 import 'package:omi/services/wals/flash_page_wal_sync.dart';
 import 'package:omi/services/wals/local_wal_sync.dart';
 import 'package:omi/services/wals/sdcard_wal_sync.dart';
@@ -188,13 +190,18 @@ class WalSyncs implements IWalSync {
 
     // Phase 0: New multi-file storage sync (for new firmware with LittleFS)
     // Refresh file list from device via BLE (safe — not syncing yet)
+    Logger.debug("WalSyncs: Phase 0 START - refreshing file list from device");
     await _storageSync.refreshWalsFromDevice();
     final storageMissing = await _storageSync.getMissingWals();
+    Logger.debug("WalSyncs: Phase 0 - storageMissing=${storageMissing.length}");
     if (storageMissing.isNotEmpty) {
       Logger.debug("WalSyncs: Phase 0 - Downloading ${storageMissing.length} multi-file storage files to phone");
       DebugLogManager.logInfo('Sync Phase 0: Multi-file storage sync');
       progress?.onWalSyncedProgress(0.0, phase: SyncPhase.downloadingFromDevice);
       await _storageSync.syncAll(progress: progress);
+      Logger.debug("WalSyncs: Phase 0 COMPLETE");
+    } else {
+      Logger.debug("WalSyncs: Phase 0 SKIPPED - no missing storage files");
     }
 
     if (_isCancelled) {
@@ -202,10 +209,39 @@ class WalSyncs implements IWalSync {
       return resp;
     }
 
-    // Phase 1a skipped: SD card files are now handled by Phase 0 (StorageSyncImpl via BLE).
-    // WiFi was removed from firmware in commit 9d758f0; the legacy SDCardWalSyncImpl WiFi path
-    // always times out. Any remaining SD card WALs not covered by Phase 0 fall through to
-    // Phase 2 (phone upload) after being registered by StorageSyncImpl.
+    // Phase 1a: Legacy SD card BLE sync (fallback when Phase 0 finds nothing).
+    // The pendant firmware can't handle concurrent audio streaming + storage reads,
+    // so we pause BLE audio notifications first. Audio during this period is
+    // buffered on the pendant's SD card and recovered in the next sync cycle.
+    final sdcardMissing = await _sdcardSync.getMissingWals();
+    if (sdcardMissing.isNotEmpty) {
+      Logger.debug("WalSyncs: Phase 1a - Downloading ${sdcardMissing.length} legacy SD card files via BLE");
+      DebugLogManager.logInfo('Sync Phase 1a: Legacy SD card BLE sync');
+      progress?.onWalSyncedProgress(0.0, phase: SyncPhase.downloadingFromDevice);
+
+      // Pause real-time audio BLE notifications so pendant can serve storage reads.
+      // CaptureProvider's stream subscription stays alive — it just stops receiving data.
+      final deviceId = _sdcardSync.device?.id;
+      DeviceConnection? connection;
+      if (deviceId != null) {
+        connection = await ServiceManager.instance().device.ensureConnection(deviceId);
+        if (connection != null) {
+          Logger.debug("WalSyncs: Pausing BLE audio notifications for storage sync");
+          await connection.pauseAudioStream();
+          await Future.delayed(const Duration(milliseconds: 500));
+        }
+      }
+
+      try {
+        await _sdcardSync.syncAll(progress: progress);
+      } finally {
+        if (connection != null) {
+          Logger.debug("WalSyncs: Resuming BLE audio notifications");
+          await connection.resumeAudioStream();
+        }
+      }
+      Logger.debug("WalSyncs: Phase 1a COMPLETE");
+    }
 
     // Phase 1b: Download flash page data to phone
     Logger.debug("WalSyncs: Phase 1b - Downloading flash page data to phone");
@@ -219,10 +255,15 @@ class WalSyncs implements IWalSync {
     }
 
     // Phase 2: Upload all phone files to cloud (includes SD card and flash page downloads)
-    Logger.debug("WalSyncs: Phase 2 - Uploading phone files to cloud");
+    final phoneMissing = await _phoneSync.getMissingWals();
+    Logger.debug("WalSyncs: Phase 2 START - ${phoneMissing.length} phone WALs to upload");
+    for (var w in phoneMissing.take(5)) {
+      Logger.debug("WalSyncs: Phase 2 WAL: storage=${w.storage}, originalStorage=${w.originalStorage}, status=${w.status}, ts=${w.timerStart}");
+    }
     DebugLogManager.logInfo('Sync Phase 2: Uploading phone files to cloud');
     progress?.onWalSyncedProgress(0.0, phase: SyncPhase.uploadingToCloud);
     var partialRes = await _phoneSync.syncAll(progress: progress);
+    Logger.debug("WalSyncs: Phase 2 COMPLETE");
     if (partialRes != null) {
       resp.newConversationIds.addAll(
         partialRes.newConversationIds.where((id) => !resp.newConversationIds.contains(id)),

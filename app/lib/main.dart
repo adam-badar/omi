@@ -148,6 +148,13 @@ Future _init() async {
     if (PlatformManager().isFCMSupported) {
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
     }
+  } else {
+    // Local mode: initialize notifications without Firebase (non-blocking)
+    try {
+      await NotificationService.instance.initialize();
+    } catch (e) {
+      debugPrint('Local mode notification init failed (non-fatal): $e');
+    }
   }
 
   await SharedPreferencesUtil.init();

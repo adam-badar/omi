@@ -287,27 +287,9 @@ class StorageSyncImpl implements StorageSync {
           break;
         }
 
-        // Delete the file from device after successful BLE transfer (per PR #5905)
-        if (wal.fileNum >= 0) {
-          try {
-            var connection = await ServiceManager.instance().device.ensureConnection(_device!.id);
-            if (connection != null) {
-              Logger.debug("StorageSync: Deleting file index ${wal.fileNum} after successful BLE sync");
-              bool deleted = await connection.deleteStorageFile(wal.fileNum);
-              Logger.debug("StorageSync: Delete file ${wal.fileNum} result: $deleted");
-
-              // After deletion, firmware shifts indices — decrement remaining WALs (per PR #5905)
-              for (var j = 0; j < wals.length; j++) {
-                if (j == i) continue;
-                if (wals[j].fileNum > wal.fileNum) {
-                  wals[j].fileNum = wals[j].fileNum - 1;
-                }
-              }
-            }
-          } catch (e) {
-            Logger.debug("StorageSync: Failed to delete file ${wal.fileNum}: $e (data is safe on phone)");
-          }
-        }
+        // Pendant file NOT deleted here — deferred until webhook confirms receipt.
+        // Files accumulate on pendant until manifest-based deletion (PR 2/3).
+        // Safe: pendant has 480MB capacity with low current usage.
 
         listener.onWalUpdated();
       }
