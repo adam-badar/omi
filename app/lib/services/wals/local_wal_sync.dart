@@ -193,13 +193,21 @@ class LocalWalSyncImpl implements LocalWalSync {
       var walIdx = _wals.indexWhere(
         (w) => w.timerStart == timerStart && w.device == (_deviceId ?? "omi") && w.codec == _codec,
       );
+      // In baviLocalMode, real-time BLE frames are simultaneously sent to the
+      // webhook by BaviWebhookSender, so these WALs are already synced.
+      // markFrameSynced() is never called (no cloud sync callback), so syncedOffset
+      // stays at 0 — override to synced to prevent false "pending" in the UI.
+      final walStatus = baviLocalMode
+          ? WalStatus.synced
+          : (syncedOffset == chunkFrameCount ? WalStatus.synced : WalStatus.miss);
+
       if (walIdx < 0) {
         wal = Wal(
           codec: _codec,
           timerStart: timerStart,
           data: chunk,
           storage: WalStorage.mem,
-          status: syncedOffset == chunkFrameCount ? WalStatus.synced : WalStatus.miss,
+          status: walStatus,
           device: _deviceId ?? "omi",
           deviceModel: _deviceModel ?? "Omi",
           seconds: chunkFrameCount ~/ _framesPerSecond,
@@ -213,7 +221,7 @@ class LocalWalSyncImpl implements LocalWalSync {
         wal.storage = WalStorage.mem;
         wal.totalFrames = chunkFrameCount;
         wal.syncedFrameOffset = syncedOffset;
-        wal.status = syncedOffset == chunkFrameCount ? WalStatus.synced : WalStatus.miss;
+        wal.status = walStatus;
         _wals[walIdx] = wal;
       }
 

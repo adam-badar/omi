@@ -292,6 +292,17 @@ abstract class DeviceConnection {
     return stream.listen(onAudioBytesReceived);
   }
 
+  /// Pause BLE audio notifications so the pendant can serve storage reads.
+  /// The stream subscription stays alive — it just stops receiving data.
+  Future<void> pauseAudioStream() async {
+    await transport.setCharacteristicNotify(omiServiceUuid, audioDataStreamCharacteristicUuid, false);
+  }
+
+  /// Resume BLE audio notifications after storage sync.
+  Future<void> resumeAudioStream() async {
+    await transport.setCharacteristicNotify(omiServiceUuid, audioDataStreamCharacteristicUuid, true);
+  }
+
   Future<StreamSubscription?> performGetBleButtonListener({required void Function(List<int>) onButtonReceived}) async {
     final stream = transport.getCharacteristicStream(buttonServiceUuid, buttonTriggerCharacteristicUuid);
     return stream.listen(onButtonReceived);
